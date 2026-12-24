@@ -125,6 +125,25 @@ export function pubAddress(key: string) {
   );
   return toBech32("gonka", ripemd160(sha256(bytes)));
 }
+// v0.2.17 prices the full declared gas limit, including margin.
+// Retain legacy pricing for verification of historical receipts.
+const GONKA_0_2_17 = "f808d831f2d44520f74a4952d7790f5ae259850a";
+const WASM_MAX_GAS = 10_000_000n;
+function gasPrice(op: Operation): bigint {
+  return op.deployment.gonkaSha === GONKA_0_2_17 &&
+    op.messages.some((m) => m.typeUrl === EXEC)
+    ? 1000n
+    : 1n;
+}
+function feeFor(op: Operation, gas: bigint): bigint {
+  const price = gasPrice(op);
+  requireFact(
+    gas > 0n && (price === 1n || gas <= WASM_MAX_GAS),
+    "GAS_LIMIT",
+    "Invalid gas limit for transaction fee group",
+  );
+  return gas * price;
+}
 export async function exportTx(
   c: Chain,
   op: Operation,
@@ -147,6 +166,20 @@ export async function exportTx(
       "SIGNER_MISMATCH",
       "On-chain public key differs",
     );
+  const cap = integer(maxFee, "max fee");
+  const balance = integer(await c.balance(op.sender), "signer balance");
+  const price = gasPrice(op);
+  requireFact(cap >= price, "FEE_LIMIT", "Fee cap below one unit of gas");
+  requireFact(
+    balance >= price,
+    "INSUFFICIENT_GAS",
+    "Signer GNK balance insufficient",
+  );
+  // Simulation may deduct the proposed fee in a temporary state. Avoid
+  // requiring 10 GNK just to obtain a Wasm gas estimate.
+  const affordableGas = (cap < balance ? cap : balance) / price;
+  const simulationGas =
+    affordableGas < WASM_MAX_GAS ? affordableGas : WASM_MAX_GAS;
   const u: Unsigned = {
     schema: "gonka24/forward-unsigned/1",
     operation: op,
@@ -154,27 +187,28 @@ export async function exportTx(
     accountNumber: a.account_number,
     sequence: a.sequence,
     publicKey: pub,
-    gas: "10000000",
-    fee: "10000000",
+    gas: simulationGas.toString(),
+    fee: (simulationGas * price).toString(),
   };
   const raw = wire(u);
   raw.signatures = [new Uint8Array(64)];
   const estimate = await estimateGas(c, u, raw, claimGas);
   const gas = estimate.gas;
   integer(gas.toString(), "gas", UINT64_MAX);
+  const fee = feeFor(op, gas);
   if (estimate.review) u.gasReview = estimate.review;
   requireFact(
-    gas > 0n && gas <= integer(maxFee, "max fee"),
+    fee <= cap,
     "FEE_LIMIT",
-    "Simulated fee exceeds explicit fee limit (1 ngonka/gas)",
+    "Estimated fee exceeds explicit fee limit",
   );
   requireFact(
-    BigInt(await c.balance(op.sender)) >= gas,
+    balance >= fee,
     "INSUFFICIENT_GAS",
     "Signer GNK balance insufficient",
   );
   u.gas = gas.toString();
-  u.fee = gas.toString();
+  u.fee = fee.toString();
   u.tx = txJson(op, u.sequence, pub, u.gas, u.fee);
   const final = wire(u);
   u.signDoc = {
@@ -251,8 +285,7 @@ export function validateUnsigned(u: Unsigned) {
   integer(u.gas, "gas", UINT64_MAX);
   integer(u.fee, "fee");
   requireFact(
-    BigInt(u.gas) > 0n &&
-      u.gas === u.fee &&
+    feeFor(u.operation, BigInt(u.gas)).toString() === u.fee &&
       pubAddress(u.publicKey) === u.operation.sender,
     "SIGNER_MISMATCH",
     "Signer/fee metadata inconsistent",

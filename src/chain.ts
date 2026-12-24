@@ -207,13 +207,11 @@ export class Chain {
         height = await c.tip();
       const app = (await c.api("/cosmos/base/tendermint/v1beta1/node_info"))
         .application_version;
-      // Runtime commit equality is disabled; the reported SHA is informational.
-      // TODO: Revisit runtime compatibility validation before restoring this check.
-      // requireFact(
-      //   app.git_commit === d.gonkaSha,
-      //   "RUNTIME_CHANGED",
-      //   "Gonka runtime differs from validated version",
-      // );
+      requireFact(
+        app?.git_commit === d.gonkaSha,
+        "RUNTIME_CHANGED",
+        "Gonka runtime differs from pinned version",
+      );
       const f = await c.info(d.factory);
       requireFact(
         Number(f.code_id) === d.factoryCodeId && f.admin === "",
@@ -257,7 +255,7 @@ export class Chain {
         node,
         height,
         gonkaSha: app.git_commit,
-        runtimeCompatibility: "NOT_CHECKED",
+        runtimeCompatibility: "MATCHED",
       });
     }
     return { status: "VERIFIED", deployment: d.id, observations: receipts };

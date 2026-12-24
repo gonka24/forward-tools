@@ -36,7 +36,7 @@ node dist/src/cli.js deployment verify
 checkout выполните `npm pack` после тестов и установите полученный `.tgz` в приложение.
 Публичный `main`/старый релиз не следует считать этой версией до её публикации.
 
-Текущее развёртывание `mainnet-v1`: Factory
+Текущее развёртывание `mainnet-v1-0-2-17`: Factory
 `gonka1ea2s57dvs06fr5mjzmna9w9vt0xylrna5cjtmzr5h72vkrza3xxsp7eayy`, code 120,
 Deal code 119. Factory не имеет Wasm admin; её закреплённый код создаёт Deal
 без admin, что tools проверяет у каждого экземпляра. Адрес USDT и контрольные суммы закреплены
@@ -45,13 +45,11 @@ GNK нужен отдельно для комиссии сети.
 
 ## Runtime compatibility
 
-Runtime commit equality checking is currently disabled. No environment variable
-or SDK option is required. Verification observations record
-`runtimeCompatibility: "NOT_CHECKED"` and the node's reported `gonkaSha`;
-a verified deployment does not establish runtime compatibility.
-RPC failures, chain identity, contract hashes/configuration, token,
-transaction and signature checks remain enforced. Registry pins remain unchanged.
-The runtime equality check is retained as a comment for future validation work.
+Verification checks every node against the exact runtime commit of the selected
+deployment. The default profile `mainnet-v1-0-2-17` pins Gonka v0.2.17. Older
+profiles remain available for historical data. A runtime change blocks new
+transactions until a compatible profile is reviewed. The profile's evidence
+link refers to the original contracts, not to financial execution on v0.2.17.
 
 ## Я хост
 
@@ -140,7 +138,10 @@ node dist/src/cli.js tx export --operation .forward/offer.local.json --out .forw
 ```
 
 Экспорт повторяет live-проверки и симуляцию, фиксирует account/sequence,
-gas с запасом 30%, комиссию 1 ngonka/gas. По умолчанию предел 10 000 000 ngonka;
+gas с запасом 30%. В Gonka v0.2.17 для Wasm комиссия составляет 1000 ngonka
+за единицу заявленного gas при максимуме 10 000 000 gas. Для native routing
+и claim tools сохраняет 1 ngonka/gas. По умолчанию предел 10 000 000 ngonka
+(0,01 GNK) обычно недостаточен для Wasm. Лимит задаётся в ngonka, его
 увеличение требует явного `--max-fee`. Для аккаунта без on-chain pubkey укажите
 **публичный** compressed secp256k1 key в `--public-key BASE64`.
 
