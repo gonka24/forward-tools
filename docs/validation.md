@@ -1,5 +1,20 @@
 # Executed validation
 
+## Gonka v0.2.17 fee and runtime checks — 2026-12-24
+
+Windows Node 24.13.0 / npm 11.6.2. Offline test and dependency audit scope
+limited to 30 minutes. After updating a stale runtime fixture, npm test passed
+112 synthetic tests, zero skips or failures. npm audit reported zero known
+vulnerabilities. No real signing or broadcast was performed.
+
+Read-only mainnet CLI deployment verification matched both nodes at height
+7692819 with the new profile mainnet-v1-0-2-17. Observed Wasm parameters
+on node1 were 1000 ngonka per gas and 10,000,000 maximum declared gas.
+The fee group uses the declared limit, including safety margin. See
+[Gonka fee checker](https://github.com/gonka-ai/gonka/blob/f808d831f2d44520f74a4952d7790f5ae259850a/inference-chain/app/ante_fee.go)
+and [group classification](https://github.com/gonka-ai/gonka/blob/f808d831f2d44520f74a4952d7790f5ae259850a/inference-chain/x/inference/types/fee_groups.go).
+Deployment checks do not prove execution or inclusion.
+
 ## v0.2.0 SDK working tree — 2026-10-19
 
 - Windows, Node 24.13.0: `npm test` passed **105 tests**, zero failures/skips.

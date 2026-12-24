@@ -722,7 +722,7 @@ test("explicitly empty Tendermint transaction lists allow the scan to advance", 
   }
 });
 
-test("deployment verification still rejects missing contract identity after runtime change", async () => {
+test("deployment verification still rejects missing contract identity on the pinned runtime", async () => {
   const c = new Chain(deployment, async (url) =>
     url.endsWith("/status")
       ? {
@@ -735,7 +735,7 @@ test("deployment verification still rejects missing contract identity after runt
             },
           },
         }
-      : { application_version: { git_commit: "wrong" } },
+      : { application_version: { git_commit: deployment.gonkaSha } },
   );
   await assert.rejects(c.verify(), /Contract identity differs/);
 });

@@ -3,14 +3,19 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { DirectSecp256k1Wallet } from "@cosmjs/proto-signing";
 import { fromBase64, toBase64, toBech32 } from "@cosmjs/encoding";
-import { SignDoc, TxRaw } from "cosmjs-types/cosmos/tx/v1beta1/tx";
+import { AuthInfo, SignDoc, TxRaw } from "cosmjs-types/cosmos/tx/v1beta1/tx";
 import { Chain, hash } from "../src/chain.js";
 import { Deployment, ToolError, Unsigned } from "../src/model.js";
 import { EXEC } from "../src/operations.js";
-import { SigningAdapter, wire } from "../src/transactions.js";
+import {
+  SigningAdapter,
+  wire,
+  verifySigned,
+  validateUnsigned,
+} from "../src/transactions.js";
 import { ForwardClient, BroadcastReceipt, PrepareRequest } from "../src/sdk.js";
 
-async function fixture() {
+async function fixture(gonkaSha = "a".repeat(40)) {
   const wallet = await DirectSecp256k1Wallet.fromKey(
     new Uint8Array(32).fill(17),
     "gonka",
@@ -21,7 +26,7 @@ async function fixture() {
     id: "synthetic",
     chainId: "synthetic-chain",
     nodes: ["http://synthetic.invalid"],
-    gonkaSha: "a".repeat(40),
+    gonkaSha,
     contractsSha: "b".repeat(40),
     factory: contract,
     factoryCodeId: 1,
@@ -303,4 +308,61 @@ test("confirmation preserves incomplete cursor and included but unverified opera
   if (included.status === "INCLUDED")
     assert.equal(included.postcondition.status, "UNVERIFIED");
   assert.equal(f.submission.calls, 1);
+});
+
+const runtime217 = "f808d831f2d44520f74a4952d7790f5ae259850a";
+test("v0.2.17 Wasm signs and imports 1000 ngonka per declared gas, rejecting repriced envelopes", async () => {
+  const { client, unsigned, adapter, signBytes } = await fixture(runtime217);
+  assert.equal(unsigned.gas, "130");
+  assert.equal(unsigned.fee, "130000");
+  const signed = await client.sign(unsigned, adapter);
+  await verifySigned(unsigned, signed.txRaw);
+  for (const fee of ["130", "130001"]) {
+    const changed = structuredClone(unsigned);
+    changed.fee = fee;
+    changed.tx.auth_info.fee.amount[0].amount = fee;
+    delete changed.signDoc;
+    assert.throws(() => validateUnsigned(changed), { code: "SIGNER_MISMATCH" });
+    await assert.rejects(verifySigned(changed, await signBytes(changed)), {
+      code: "SIGNER_MISMATCH",
+    });
+  }
+});
+test("v0.2.17 bounds simulation and final fee by balance, cap and network ceiling", async () => {
+  const { client, unsigned, chain } = await fixture(runtime217);
+  let balance = "4992554403",
+    used = "200001";
+  chain.balance = async () => balance;
+  let simulated = 0n;
+  chain.api = async (path, body) => {
+    assert.ok(path.endsWith("/simulate"));
+    const fee = AuthInfo.decode(
+      TxRaw.decode(fromBase64(body.tx_bytes)).authInfoBytes,
+    ).fee!;
+    simulated = fee.gasLimit;
+    assert.equal(fee.amount[0].amount, (simulated * 1000n).toString());
+    assert.ok(BigInt(fee.amount[0].amount) <= BigInt(balance));
+    return { gas_info: { gas_used: used } };
+  };
+  const prepare = (maxFee?: string) =>
+    client.exportTx(unsigned.operation, { maxFee });
+  await assert.rejects(prepare(), { code: "FEE_LIMIT" });
+  assert.equal(simulated, 10000n);
+  const u = await prepare("260002000");
+  assert.equal(u.fee, "260002000");
+  assert.equal(simulated, 260002n);
+  await assert.rejects(prepare("260001999"), { code: "FEE_LIMIT" });
+  await prepare("11000000000");
+  assert.equal(simulated, 4992554n);
+  balance = "260001999";
+  await assert.rejects(prepare("300000000"), { code: "INSUFFICIENT_GAS" });
+  balance = "11000000000";
+  used = "7692308";
+  await assert.rejects(prepare(balance), { code: "GAS_LIMIT" });
+  assert.equal(simulated, 10000000n);
+  const changed = structuredClone(u);
+  changed.gas = changed.tx.auth_info.fee.gas_limit = "10000001";
+  changed.fee = changed.tx.auth_info.fee.amount[0].amount = "10000001000";
+  delete changed.signDoc;
+  assert.throws(() => validateUnsigned(changed), { code: "GAS_LIMIT" });
 });

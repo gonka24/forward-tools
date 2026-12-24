@@ -83,8 +83,8 @@ function print(value: any) {
 }
 function help() {
   console.log(`forward-tools 0.2.0 — wallet-independent Gonka operations
-doctor --deployment mainnet-v1
-deployment verify --deployment mainnet-v1
+doctor --deployment mainnet-v1-0-2-17
+deployment verify --deployment mainnet-v1-0-2-17
 host check --host ADDRESS [--signer ADDRESS] [--out REPORT]
 deal prepare --action ACTION --sender ADDRESS [--deal ADDRESS] [--epoch N --price USDT_PER_GNK --budget USDT] [--role host|fee|buyer] [--seed INTEGER] [--emergency] --out OPERATION
 deal status --deal ADDRESS
@@ -129,12 +129,12 @@ async function loadDeployment(): Promise<Deployment> {
     "Use either --deployment or --deployment-file",
   );
   if (file !== undefined) return validateDeployment(await load(file));
-  const name = id ?? "mainnet-v1";
+  const name = id ?? "mainnet-v1-0-2-17";
   // A registry ID is a plain name; a path here would load an arbitrary file as a pinned entry.
   requireFact(
     /^[A-Za-z0-9-]+$/.test(name),
     "USAGE",
-    "--deployment must be a registry ID such as mainnet-v1",
+    "--deployment must be a registry ID such as mainnet-v1-0-2-17",
   );
   let d: Deployment;
   try {

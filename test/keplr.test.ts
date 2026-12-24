@@ -26,6 +26,9 @@ async function fixture(type?: string) {
   delete op.test_fixture_only;
   op.sender = account.address;
   op.messages[0].value.sender = account.address;
+  if (type === ROUTE || type === CLAIM) {
+    op.deployment.gonkaSha = "f808d831f2d44520f74a4952d7790f5ae259850a";
+  }
   if (type === ROUTE) {
     op.action = "route";
     op.messages = [

@@ -7,13 +7,13 @@ import type { Deployment } from "../src/model.js";
 const bytes = new Uint8Array([1, 2, 3]);
 const digest = hash(bytes);
 const deployment: Deployment = {
-  ...JSON.parse(readFileSync("deployments/mainnet-v1.json", "utf8")),
+  ...JSON.parse(readFileSync("deployments/mainnet-v1-0-2-17.json", "utf8")),
   nodes: ["https://one.invalid", "https://two.invalid"],
   factoryHash: digest,
   dealHash: digest,
   tokenHash: digest,
 };
-function fixture(broken = "", runtime = "new-runtime") {
+function fixture(broken = "", runtime = deployment.gonkaSha) {
   return new Chain(deployment, async (url) => {
     if (url.endsWith("/status"))
       return {
@@ -30,7 +30,14 @@ function fixture(broken = "", runtime = "new-runtime") {
       };
     if (url.endsWith("/node_info")) {
       if (broken === "rpc") throw new Error("RPC unavailable");
-      return { application_version: { git_commit: runtime } };
+      return {
+        application_version: {
+          git_commit:
+            broken === "second" && url.includes("two.invalid")
+              ? "unexpected"
+              : runtime,
+        },
+      };
     }
     if (url.includes("/code/"))
       return {
@@ -80,18 +87,22 @@ function fixture(broken = "", runtime = "new-runtime") {
     };
   });
 }
-test("runtime equality is disabled for both changed and pinned commits", async () => {
-  for (const runtime of ["new-runtime", deployment.gonkaSha]) {
-    const result = await fixture("", runtime).verify();
-    assert.equal(result.status, "VERIFIED");
-    assert.equal(result.observations.length, 2);
-    for (const observation of result.observations) {
-      assert.equal(observation.runtimeCompatibility, "NOT_CHECKED");
-      assert.equal(observation.gonkaSha, runtime);
-    }
+test("every node must report the pinned runtime", async () => {
+  for (const runtime of ["new-runtime", ""]) {
+    await assert.rejects(fixture("", runtime).verify(), {
+      code: "RUNTIME_CHANGED",
+    });
+  }
+  await assert.rejects(fixture("second").verify(), { code: "RUNTIME_CHANGED" });
+  const result = await fixture().verify();
+  assert.equal(result.status, "VERIFIED");
+  assert.equal(result.observations.length, 2);
+  for (const observation of result.observations) {
+    assert.equal(observation.runtimeCompatibility, "MATCHED");
+    assert.equal(observation.gonkaSha, deployment.gonkaSha);
   }
 });
-test("disabling runtime equality preserves other deployment checks", async () => {
+test("runtime equality preserves other deployment checks", async () => {
   for (const [broken, code] of [
     ["chain", "WRONG_CHAIN"],
     ["admin", "FACTORY_MISMATCH"],
